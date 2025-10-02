@@ -137,7 +137,6 @@
             <!-- FACTURE -->
             <div class="fieldset" id="factureBox" style="display:none">
               <legend>Facturation</legend>
-
               <div class="row cols-2">
                 <div>
                   <label class="small">Type de client</label>
@@ -154,8 +153,6 @@
                   </select>
                 </div>
               </div>
-
-              <!-- Bloc PRO -->
               <div id="blocPro" class="row">
                 <div style="flex:1">
                   <label class="small">Nom de la firme (obligatoire)</label>
@@ -169,8 +166,6 @@
                 <input type="text" id="proTVA" placeholder="N° TVA"/>
                 <input type="email" id="proEmail" placeholder="Email"/>
               </div>
-
-              <!-- Bloc PART -->
               <div id="blocPart" class="row" style="display:none">
                 <div class="cols-2" style="flex:1">
                   <div>
@@ -189,7 +184,6 @@
                 <input type="text" id="partVille" placeholder="Ville"/>
                 <input type="email" id="partEmail" placeholder="Email"/>
               </div>
-
               <div class="row">
                 <div style="flex:1">
                   <label class="small">Mode de paiement (obligatoire)</label>
@@ -201,8 +195,7 @@
                   </select>
                 </div>
               </div>
-            </div> <!-- fin FACTURE -->
-
+            </div>
           </div>
         </div>
 
@@ -221,12 +214,11 @@
     </div>
   </div>
 
-  <!-- Firebase (modulaire v9) -->
+  <!-- Firebase -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
     import { getFirestore, collection, addDoc, getDocs, query, where, orderBy, deleteDoc, doc, updateDoc } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
 
-    // === CONFIG FIREBASE (même projet que l'agenda actuel) ===
     const firebaseConfig = {
       apiKey: "AIzaSyAiRQYtjjPjkwiU76iqZGdnxgxjjbbaLQI",
       authDomain: "agendacarnet.firebaseapp.com",
@@ -237,35 +229,29 @@
     };
     const app = initializeApp(firebaseConfig);
     const db  = getFirestore(app);
-    const COL = collection(db, "reservations_free"); // nouvelle collection
+    const COL = collection(db, "reservations_free");
 
-    // === UTIL ===
     const $ = (sel)=>document.querySelector(sel);
     const $$ = (sel)=>document.querySelectorAll(sel);
-    const pad = (n)=> (n<10? "0"+n : ""+n);
     const toHM = (t)=> t?.substring(0,5) || "";
     const colorFromType = (t)=> ({EXP:"bEXP",LFT:"bLFT",PER:"bPER",PAU:"bPAU"}[t]||"");
 
-    // === ÉTAT ===
     let selectedType = "LFT";
-    let selectedClient = "PRO"; // PRO / PART
+    let selectedClient = "PRO";
     let editingId = null;
 
-    // === INIT UI ===
     const datePicker = $("#datePicker");
     datePicker.value = new Date().toISOString().split("T")[0];
 
     // boutons type
-    const typeButtons = $("#typeButtons");
-    typeButtons.addEventListener("click",(e)=>{
+    $("#typeButtons").addEventListener("click",(e)=>{
       const b = e.target.closest(".type-btn");
       if(!b) return;
       selectedType = b.dataset.type;
       $$(".type-btn").forEach(x=>x.classList.remove("active"));
       b.classList.add("active");
     });
-    // défaut
-    typeButtons.querySelector('[data-type="LFT"]').classList.add("active");
+    $("#typeButtons").querySelector('[data-type="LFT"]').classList.add("active");
 
     // PRO/PART
     const btnPro  = $("#btnPro");
@@ -281,7 +267,7 @@
       $("#factType").value="PART"; updateFactureUI();
     });
 
-    // NOTE/FACTURE toggle + indicateurs
+    // NOTE/FACTURE toggle
     $("#btnNote").addEventListener("click",()=>toggleBox("noteBox","#btnNote"));
     $("#btnFacture").addEventListener("click",()=>toggleBox("factureBox","#btnFacture"));
     $("#indVF").addEventListener("click",()=>$("#indVF").classList.toggle("active"));
@@ -295,41 +281,20 @@
       pill.classList.toggle("active", show);
     }
 
-    // Facture logique (affichage champs)
+    // Facture logique
     $("#factType").addEventListener("change", updateFactureUI);
     $("#factStatus").addEventListener("change", updateFactureUI);
     function updateFactureUI(){
       const type = $("#factType").value;
-      const status = $("#factStatus").value; // deja / encore
-      // blocs visibles
+      const status = $("#factStatus").value;
       $("#blocPro").style.display  = (type==="PRO")? "block":"none";
       $("#blocPart").style.display = (type==="PART")? "block":"none";
-      // extras si "pas encodé"
       $("#extraPro").style.display  = (type==="PRO"  && status==="encore")? "grid":"none";
       $("#extraPart").style.display = (type==="PART" && status==="encore")? "grid":"none";
     }
     updateFactureUI();
 
-    // Quand on tape dans Note / Facture → mettre l’indicateur ✎ sur les pills
-    $("#note").addEventListener("input",()=> updatePillEdit("#btnNote", $("#note").value.trim().length>0));
-    // Pour facture : surveiller champs clés
-    ["proFirme","factPay","partPrenom","partNom"].forEach(id=>{
-      const el = $("#"+id); if(el) el.addEventListener("input",checkFactureIndicator);
-      if(el && el.tagName==="SELECT") el.addEventListener("change",checkFactureIndicator);
-    });
-    function updatePillEdit(pillSel, on){ const pill=$(pillSel); pill.textContent = on? pill.textContent.replace("✎","").trim()+" ✎": pill.textContent.replace("✎","").trim(); }
-    function checkFactureIndicator(){
-      const type=$("#factType").value, pay=$("#factPay").value;
-      let ok=false;
-      if(type==="PRO"){
-        ok = ($("#proFirme").value.trim().length>0) && (pay!=="");
-      }else{
-        ok = ($("#partPrenom").value.trim().length>0) && ($("#partNom").value.trim().length>0) && (pay!=="");
-      }
-      updatePillEdit("#btnFacture", ok);
-    }
-
-    // === CHARGEMENT LISTE ===
+    // Liste
     datePicker.addEventListener("change", refreshList);
     async function refreshList(){
       const d = datePicker.value;
@@ -358,7 +323,6 @@
           ${data.vp ? `<span class="pill active">V(P)</span>` : ``}
         </div>
         ${data.note ? `<div class="muted">Note: ${escapeHtml(data.note)}</div>` : ``}
-        ${factureSummary(data)}
       `;
       const actions = `
         <div class="actions">
@@ -389,67 +353,22 @@
         default: return t;
       }
     }
-    function factureSummary(d){
-      if(!d.fact) return "";
-      const pay = d.fact.pay || "";
-      if(d.client==="PRO"){
-        const nm = d.fact.pro?.firme || "(firme ?)";
-        return `<div class="muted">Facture: PRO — ${escapeHtml(nm)} — ${escapeHtml(pay)}</div>`;
-      }else{
-        const pr = d.fact.part?.prenom||"", no=d.fact.part?.nom||"";
-        return `<div class="muted">Facture: PARTICULIER — ${escapeHtml(pr)} ${escapeHtml(no)} — ${escapeHtml(pay)}</div>`;
-      }
-    }
+
     function escapeHtml(s){ return s? s.replace(/[&<>"']/g, m=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m])):""; }
 
-    // === SAISIE / ENREGISTREMENT ===
+    // Save
     $("#btnSave").addEventListener("click", saveReservation);
     $("#btnCancelEdit").addEventListener("click", ()=>{
       editingId=null; clearForm(); updateSaveBtn();
     });
 
     function updateSaveBtn(){
-      $("#btnSave").textContent = editingId? "Enregistrer les modifications" : "Ajouter la réservation";
-      $("#btnCancelEdit").style.display = editingId? "inline-block" : "none";
-    }
-
-    function collectFacture(){
-      if($("#factureBox").style.display==="none") return null;
-      const type=$("#factType").value, status=$("#factStatus").value, pay=$("#factPay").value;
-      const base = { type, status, pay };
-      if(type==="PRO"){
-        base.pro = {
-          firme: $("#proFirme").value.trim(),
-          rue:   $("#proRue").value.trim(),
-          cp:    $("#proCP").value.trim(),
-          ville: $("#proVille").value.trim(),
-          tva:   $("#proTVA").value.trim(),
-          email: $("#proEmail").value.trim(),
-        };
+      if(editingId){
+        $("#btnSave").textContent = "Enregistrer les modifications";
+        $("#btnCancelEdit").style.display = "inline-block";
       }else{
-        base.part = {
-          prenom: $("#partPrenom").value.trim(),
-          nom:    $("#partNom").value.trim(),
-          rue:    $("#partRue").value.trim(),
-          cp:     $("#partCP").value.trim(),
-          ville:  $("#partVille").value.trim(),
-          email:  $("#partEmail").value.trim(),
-        };
-      }
-      return base;
-    }
-
-    function validateFacture(fact, client){
-      if(!fact) return true; // facture non ouverte → pas obligatoire
-      if(fact.type!==client) return false;
-      if(!fact.pay) return false;
-      if(client==="PRO"){
-        if(!(fact.pro?.firme)) return false;
-        // si "encore", le reste reste libre (on ne force pas tous les extras)
-        return true;
-      }else{
-        if(!(fact.part?.prenom) || !(fact.part?.nom)) return false;
-        return true;
+        $("#btnSave").textContent = "Ajouter la réservation";
+        $("#btnCancelEdit").style.display = "none";
       }
     }
 
@@ -463,32 +382,17 @@
       const note = $("#note").value.trim();
       const vf   = $("#indVF").classList.contains("active");
       const vp   = $("#indVP").classList.contains("active");
-      const fact = collectFacture();
       const client = selectedClient;
 
-      if(!validateFacture(fact, client)){
-        alert("Facture incomplète selon le type choisi.");
-        return;
-      }
-
-      const data = {
-        date,
-        start,
-        end,
-        type: selectedType,    // EXP / LFT / PER / PAU
-        client,               // PRO / PART
-        note,
-        vf, vp,
-        fact,                 // null ou objet
-        createdAt: Date.now()
-      };
+      const data = { date,start,end,type: selectedType,client,note,vf,vp,createdAt: Date.now() };
 
       if(editingId){
         await updateDoc(doc(db,"reservations_free", editingId), data);
       }else{
         await addDoc(COL, data);
       }
-      editingId=null; updateSaveBtn();
+
+      editingId = null; updateSaveBtn();
       clearForm();
       refreshList();
     }
@@ -496,79 +400,29 @@
     function loadIntoForm(id, d){
       editingId=id; updateSaveBtn();
       datePicker.value = d.date;
-
       $("#startTime").value = d.start;
       $("#endTime").value   = d.end;
-
       selectedType = d.type;
       $$(".type-btn").forEach(x=>x.classList.toggle("active", x.dataset.type===selectedType));
-
       if(d.client==="PRO") btnPro.click(); else btnPart.click();
-
       $("#note").value = d.note || "";
-      updatePillEdit("#btnNote", !!d.note);
       $("#indVF").classList.toggle("active", !!d.vf);
       $("#indVP").classList.toggle("active", !!d.vp);
-
-      if(d.fact){
-        $("#factureBox").style.display="block"; $("#btnFacture").classList.add("active");
-        $("#factType").value = d.fact.type || d.client;
-        $("#factStatus").value = d.fact.status || "encore";
-        $("#factPay").value = d.fact.pay || "";
-
-        if(d.fact.type==="PRO"){
-          $("#proFirme").value = d.fact.pro?.firme || "";
-          $("#proRue").value   = d.fact.pro?.rue   || "";
-          $("#proCP").value    = d.fact.pro?.cp    || "";
-          $("#proVille").value = d.fact.pro?.ville || "";
-          $("#proTVA").value   = d.fact.pro?.tva   || "";
-          $("#proEmail").value = d.fact.pro?.email || "";
-        }else{
-          $("#partPrenom").value = d.fact.part?.prenom || "";
-          $("#partNom").value    = d.fact.part?.nom    || "";
-          $("#partRue").value    = d.fact.part?.rue    || "";
-          $("#partCP").value     = d.fact.part?.cp     || "";
-          $("#partVille").value  = d.fact.part?.ville  || "";
-          $("#partEmail").value  = d.fact.part?.email  || "";
-        }
-      }else{
-        $("#factureBox").style.display="none"; $("#btnFacture").classList.remove("active");
-        resetFactureFields();
-      }
-      updateFactureUI();
-      checkFactureIndicator();
-    }
-
-    function resetFactureFields(){
-      $("#factType").value="PRO";
-      $("#factStatus").value="encore";
-      $("#factPay").value="";
-      ["proFirme","proRue","proCP","proVille","proTVA","proEmail","partPrenom","partNom","partRue","partCP","partVille","partEmail"].forEach(id=>{
-        const el=$("#"+id); if(el) el.value="";
-      });
-      updatePillEdit("#btnFacture", false);
     }
 
     function clearForm(){
       $("#startTime").value=""; $("#endTime").value="";
       selectedType="LFT";
       $$(".type-btn").forEach(x=>x.classList.remove("active"));
-      typeButtons.querySelector('[data-type="LFT"]').classList.add("active");
-      btnPro.click(); // re-sélection PRO
-      $("#note").value=""; updatePillEdit("#btnNote", false);
+      $("#typeButtons").querySelector('[data-type="LFT"]').classList.add("active");
+      btnPro.click();
+      $("#note").value="";
       $("#indVF").classList.remove("active"); $("#indVP").classList.remove("active");
-      $("#factureBox").style.display="none"; $("#btnFacture").classList.remove("active");
-      resetFactureFields();
     }
 
-    // PREMIER RENDU
     refreshList();
   </script>
 </body>
 </html>
-
-
-
-
 
 
