@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Carnet de Bord - Agenda (V2)</title>
+<style>
+  :root{
+    --maxw:1000px;
+  }
+  body{font-family:Arial, sans-serif; margin:0;}
+  .topbar{display:flex; gap:8px; padding:10px; background:#f0f0f0; align-items:center; justify-content:center; position:sticky; top:0; z-index:10}
+  .topbar button{border:none; background:#ddd; padding:6px 12px; cursor:pointer; border-radius:6px}
+  .topbar button.active{background:#666;color:#fff;font-weight:bold}
+  .calendar{max-width:var(--maxw); margin:auto; text-align:center; padding:10px}
+  .date{font-size:26px; margin:12px 0 16px; font-weight:bold}
+  input[type="date"]{font-size:18px; padding:8px; max-width:280px; margin:10px auto 6px;}
+  .columns{display:flex; justify-content:space-between; position:relative; gap:16px}
+  .column{width:48%}
+  .hour-block{border:1px solid #e0e0e0; border-radius:8px; padding:10px; margin:10px 0; text-align:left; position:relative; background:#fff}
+  .hour-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px}
+  .hour-time{font-size:18px; font-weight:bold}
+  .toggle-quarters{border:none; background:#eee; border-radius:6px; padding:4px 8px; cursor:pointer}
+  .quarters{display:none; margin-top:8px}
+  .time-slot{margin:10px 0; text-align:left; display:flex; justify-content:flex-start; align-items:flex-start; gap:10px}
+  .reservation-form{flex:1}
+  .horizontal-line{height:1px; background:#ddd; margin:8px 0}
+  .pro-part-container{display:flex; flex-direction:column; margin-right:4px}
+  .pro-part-button{background:mediumorchid; color:#fff; border:none; font-weight:bold; padding:5px 10px; margin:2px 0; cursor:pointer; border-radius:5px}
+  button{padding:6px 10px; margin:2px; cursor:pointer}
+  .lift-express{color:red; font-weight:bold}
+  .lift{color:green; font-weight:bold}
+  .rdv-perso{color:orange; font-weight:bold}
+  .pause{background:#fff; color:rgb(0,102,204); border:1px solid blue; font-weight:bold}
+  .selected-option{font-weight:bold}
+  .form-field{margin:6px 0}
+  .form-field input, .form-field textarea, .form-field select{width:100%; padding:6px; box-sizing:border-box}
+  .note-btn, .facture-btn{background:darkslateblue; color:#fff; border:none; font-weight:bold}
+  .note-btn.has-note, .facture-btn.has-facture{background:orange; color:#000}
+  .note-field, .facture-fieldset{display:none; margin-top:5px; padding:10px; border:1px solid #999; background:#f9f9f9; position:relative; border-radius:6px}
+  .close-btn{position:absolute; top:4px; right:6px; background:none; border:none; color:#666; font-size:16px; cursor:pointer}
+  .close-btn:hover{color:red}
+  .facture-status{display:inline-block; margin-left:4px; padding:2px 6px; border:1px solid #666; border-radius:4px; font-size:11px; cursor:pointer; background:#eee; color:#333}
+  .facture-status.active{background:green; color:#fff; font-weight:bold}
+  .divider{width:100%; height:4px; background:#000; position:absolute; top:0; left:50%; margin-left:-2px; z-index:1}
+  .flash{animation:flash-anim 1s ease-in-out 2}
+  @keyframes flash-anim{
+    0%{box-shadow:0 0 0 0 rgba(255,230,150,0.0); background:#fff}
+    50%{box-shadow:0 0 0 4px rgba(255,230,150,0.9); background:#fff3cd}
+    100%{box-shadow:0 0 0 0 rgba(255,230,150,0.0); background:#fff}
+  }
+
+  /* Mobile : une seule colonne dans l’ordre chrono (6h,7h,8h,…) */
+  @media (max-width: 860px){
+    .columns{flex-direction:column}
+    .column{width:100%}
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <input type="date" id="datePicker" />
+  <button id="agendaTab" class="active" onclick="showView('agenda')">Agenda</button>
+  <button id="adminTab" onclick="showView('admin')">Admin</button>
+</div>
+
+<div id="agendaView" class="calendar">
+  <div class="date" id="dateDisplay"></div>
+  <div id="timeSlots" class="columns"></div>
+</div>
+
+<div id="adminView" class="calendar" style="display:none">
+  <h2>Administration</h2>
+  <button onclick="exportCSV('day')">Exporter Jour</button>
+  <button onclick="exportCSV('month')">Exporter Mois</button>
+  <table id="adminTable" style="width:100%; border-collapse:collapse; margin-top:10px">
+    <thead>
+      <tr style="background:#eee">
+        <th style="border:1px solid #ccc; padding:6px">Date</th>
+        <th style="border:1px solid #ccc; padding:6px">Heure</th>
+        <th style="border:1px solid #ccc; padding:6px">Option</th>
+        <th style="border:1px solid #ccc; padding:6px">Type</th>
+        <th style="border:1px solid #ccc; padding:6px">Lieu</th>
+        <th style="border:1px solid #ccc; padding:6px">Note</th>
+        <th style="border:1px solid #ccc; padding:6px">Facture</th>
+        <th style="border:1px solid #ccc; padding:6px">Statuts</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script type="module">
+/* ===== Firebase (v9 modulaire) ===== */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
+import {
+  getFirestore, doc, setDoc, getDoc, deleteDoc, getDocs,
+  collection, query, where, onSnapshot
+} from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAiRQYtjjPjkwiU76iqZGdnxgxjjbbaLQI",
+  authDomain: "agendacarnet.firebaseapp.com",
+  projectId: "agendacarnet",
+  storageBucket: "agendacarnet.firebasestorage.app",
+  messagingSenderId: "593717794727",
+  appId: "1:593717794727:web:e45a8b06f4e9d356b74882"
+};
+const app = initializeApp(firebaseConfig);
+const db  = getFirestore(app);
+
+/* ====== Références UI ====== */
+const datePicker = document.getElementById('datePicker');
+const dateDisplay = document.getElementById('dateDisplay');
+const timeSlotsContainer = document.getElementById('timeSlots');
+const adminView = document.getElementById('adminView');
+const agendaView = document.getElementById('agendaView');
+const adminTableBody = document.querySelector('#adminTable tbody');
+
+let unsubscribe = null; // listener temps réel courant
+
+/* ====== Initialisation date ====== */
+datePicker.value = new Date().toISOString().split('T')[0];
+datePicker.addEventListener('change', () => {
+  updateCalendar();
+});
+updateCalendar();
+
+/* ====== Vues ====== */
+window.showView = function(view){
+  document.getElementById("agendaTab").classList.toggle('active', view==='agenda');
+  document.getElementById("adminTab").classList.toggle('active', view==='admin');
+  agendaView.style.display = (view==='agenda')?'block':'none';
+  adminView.style.display  = (view==='admin')?'block':'none';
+  if(view==='admin'){ loadAdminTable(); }
+};
+
+/* ====== Construction Agenda ====== */
+function updateCalendar(){
+  const selectedDate = new Date(datePicker.value);
+  const options = { weekday:'long', year:'numeric', month:'long', day:'numeric' };
+  dateDisplay.innerText = selectedDate.toLocaleDateString('fr-FR', options);
+  buildHourGrid(selectedDate);
+  attachRealtime(datePicker.value);
+}
+
+function buildHourGrid(date){
+  timeSlotsContainer.innerHTML = '';
+  const startHour = 6, endHour = 20;
+
+  // Deux colonnes (desktop), sinon une (mobile via CSS)
+  const colLeft = document.createElement('div'); colLeft.className='column';
+  const colRight= document.createElement('div'); colRight.className='column';
+  const divider = document.createElement('div'); divider.className='divider';
+
+  for(let h=startHour; h<endHour; h++){
+    const hourBlock = createHourBlock(date, h); // bloc avec les 4 quarts
+    // Desktop : heures paires à gauche, impaires à droite
+    if (window.matchMedia('(max-width: 860px)').matches){
+      // Mobile : on empile dans la colonne gauche (une seule)
+      colLeft.appendChild(hourBlock);
+    } else {
+      if(h % 2 === 0) colLeft.appendChild(hourBlock);
+      else            colRight.appendChild(hourBlock);
+    }
+  }
+
+  timeSlotsContainer.appendChild(colLeft);
+  timeSlotsContainer.appendChild(divider);
+  timeSlotsContainer.appendChild(colRight);
+}
+
+function createHourBlock(date, hour){
+  const b = document.createElement('div');
+  b.className = 'hour-block';
+  const head = document.createElement('div');
+  head.className = 'hour-head';
+  const label = document.createElement('div');
+  label.className = 'hour-time';
+  label.textContent = `${String(hour).padStart(2,'0')}:00`;
+
+  const btn = document.createElement('button');
+  btn.className = 'toggle-quarters';
+  btn.textContent = '+ 1/4h';
+  btn.addEventListener('click', ()=>{
+    quarters.style.display = (quarters.style.display==='block'?'none':'block');
+    btn.textContent = (quarters.style.display==='block' ? '– réduire' : '+ 1/4h');
+  });
+
+  head.appendChild(label);
+  head.appendChild(btn);
+
+  const quarters = document.createElement('div');
+  quarters.className = 'quarters';
+  // 4 sous-créneaux : 00 / 15 / 30 / 45
+  [0,15,30,45].forEach(min => {
+    const slot = createSubSlot(date, hour, min);
+    quarters.appendChild(slot);
+    quarters.appendChild(hLine());
+  });
+
+  b.appendChild(head);
+  b.appendChild(quarters);
+  return b;
+}
+
+function hLine(){ const d=document.createElement('div'); d.className='horizontal-line'; return d; }
+
+function createSubSlot(date, hour, minute){
+  const id = `${hour}-${minute}`;
+  const slot = document.createElement('div');
+  slot.className = 'time-slot';
+
+  const proPart = document.createElement('div');
+  proPart.className = 'pro-part-container';
+  proPart.innerHTML = `
+    <button id="pro-${id}" class="pro-part-button" onclick="selectProPart('PRO','${id}')">PRO</button>
+    <button id="part-${id}" class="pro-part-button" onclick="selectProPart('PART','${id}')">PART</button>
+  `;
+
+  const content = document.createElement('div');
+  content.className = 'reservation-form';
+
+  const dt = new Date(date); dt.setHours(hour); dt.setMinutes(minute);
+  const formattedTime = dt.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'});
+
+  content.innerHTML = `
+    <div>${formattedTime} - <span class="selected-option" id="selectedOption-${id}">Choisir</span></div>
+    <button class="lift-express" onclick="selectOption('LIFT EXPRESS','${id}')">LIFT EXPRESS</button>
+    <button class="lift" onclick="selectOption('# LIFT','${id}')"><strong># LIFT</strong></button>
+    <button class="rdv-perso" onclick="selectOption('RDV PERSO','${id}')"><strong>RDV PERSO</strong></button>
+    <button class="pause" onclick="selectOption('PAUSE','${id}')"><strong>PAUSE</strong></button>
+
+    <button id="noteBtn-${id}" class="note-btn" onclick="toggleNote('${id}')">NOTE</button>
+    <button id="factureBtn-${id}" class="facture-btn" onclick="toggleFacture('${id}')">FACTURE</button>
+    <span id="factureSent-${id}" class="facture-status" onclick="toggleStatus('factureSent','${id}')">V(F)</span>
+    <span id="facturePaid-${id}" class="facture-status" onclick="toggleStatus('facturePaid','${id}')">V(P)</span>
+
+    <!-- NOTE -->
+    <div class="form-field note-field" id="noteField-${id}">
+      <button class="close-btn" onclick="toggleNote('${id}')">✖</button>
+      <label for="note-${id}">Note :</label>
+      <textarea id="note-${id}" rows="2" oninput="updateNoteIndicator('${id}')"></textarea>
+    </div>
+
+    <!-- FACTURE (type + statut + champs selon règles) -->
+    <fieldset class="facture-fieldset" id="factureField-${id}">
+      <button class="close-btn" onclick="toggleFacture('${id}')">✖</button>
+      <legend>Facturation</legend>
+
+      <label>Type de client :</label>
+      <select id="factureType-${id}" onchange="toggleFactureType('${id}');updateFactureIndicator('${id}')">
+        <option value="PRO">PRO</option>
+        <option value="PART">PARTICULIER</option>
+      </select><br>
+
+      <label>Statut client :</label>
+      <select id="factureStatus-${id}" onchange="toggleFactureFields('${id}');updateFactureIndicator('${id}')">
+        <option value="encore">Ce client n'est pas encodé</option>
+        <option value="deja">Ce client est déjà encodé</option>
+      </select><br>
+
+      <!-- Bloc PRO -->
+      <div id="facturePro-${id}">
+        <label>Nom de la firme (obligatoire) :</label>
+        <input type="text" id="factureFirme-${id}" oninput="updateFactureIndicator('${id}')"><br>
+        <div class="extra-facture" id="extraPro-${id}">
+          <label>Rue :</label><input type="text" id="factureRue-${id}"><br>
+          <label>Code postal :</label><input type="text" id="factureCP-${id}"><br>
+          <label>Ville :</label><input type="text" id="factureVille-${id}"><br>
+          <label>Numéro TVA :</label><input type="text" id="factureTVA-${id}"><br>
+          <label>Email :</label><input type="email" id="factureEmail-${id}"><br>
+        </div>
+      </div>
+
+      <!-- Bloc PART -->
+      <div id="facturePart-${id}" style="display:none;">
+        <label>Prénom (obligatoire) :</label>
+        <input type="text" id="facturePrenom-${id}" oninput="updateFactureIndicator('${id}')"><br>
+        <label>Nom (obligatoire) :</label>
+        <input type="text" id="factureNom-${id}" oninput="updateFactureIndicator('${id}')"><br>
+        <div class="extra-facture" id="extraPart-${id}">
+          <label>Rue :</label><input type="text" id="factureRueP-${id}"><br>
+          <label>Code postal :</label><input type="text" id="factureCPP-${id}"><br>
+          <label>Ville :</label><input type="text" id="factureVilleP-${id}"><br>
+          <label>Email :</label><input type="email" id="factureEmailP-${id}"><br>
+        </div>
+      </div>
+
+      <label>Mode de paiement (obligatoire) :</label>
+      <select id="facturePaiement-${id}" onchange="updateFactureIndicator('${id}')">
+        <option value="">-- Choisir --</option>
+        <option value="cash">Payé cash</option>
+        <option value="virement">Payé virement</option>
+        <option value="non">Non payé</option>
+      </select>
+    </fieldset>
+
+    <div class="form-field">
+      <label for="lieux-${id}">Lieux :</label>
+      <textarea id="lieux-${id}" rows="2" style="background-color:white"></textarea>
+    </div>
+
+    <button onclick="reserve('${formattedTime}','${id}')">Réserver</button>
+    <button onclick="modifyReservation('${id}')">Modifier</button>
+    <button onclick="cancelReservation('${id}')">Annuler</button>
+  `;
+
+  slot.appendChild(proPart);
+  slot.appendChild(content);
+  return slot;
+}
+
+/* ====== Actions RDV ====== */
+window.reserve = async function(time,id){
+  const docId = `${datePicker.value}_${id}`;
+  const data = collectSlotData(id);
+  // petite validation minimum : lieux si action choisie
+  if (!data.lieux || data.lieux.trim()===''){
+    alert("Veuillez entrer un lieu.");
+    return;
+  }
+  await setDoc(doc(db,'reservations',docId), data);
+  document.getElementById(`lieux-${id}`).disabled = true;
+};
+
+window.modifyReservation = function(id){
+  document.getElementById(`lieux-${id}`).disabled = false;
+  // réactiver la visibilité des boutons PRO / PART (ne pas forcer le choix)
+  document.getElementById(`pro-${id}`).style.display = "block";
+  document.getElementById(`part-${id}`).style.display = "block";
+};
+
+window.cancelReservation = async function(id){
+  const docId = `${datePicker.value}_${id}`;
+  await deleteDoc(doc(db,'reservations',docId));
+  resetSlotUI(id);
+};
+
+/* ====== Collecte / Restauration UI ====== */
+function collectSlotData(id){
+  const type = activeType(id); // 'PRO' ou 'PART' (via boutons à gauche)
+  const option = byId(`selectedOption-${id}`).innerText;
+  const base = {
+    date: datePicker.value,
+    slotId: id,
+    option,
+    proPart: type,
+    lieux: val(`lieux-${id}`),
+    note:  val(`note-${id}`),
+    factureSent: byId(`factureSent-${id}`).classList.contains('active'),
+    facturePaid: byId(`facturePaid-${id}`).classList.contains('active'),
+    // Facture
+    factureType: val(`factureType-${id}`),      // PRO / PART
+    factureStatus: val(`factureStatus-${id}`),  // deja / encore
+    paiement: val(`facturePaiement-${id}`)
+  };
+
+  if (base.factureType === 'PRO'){
+    base.firme  = val(`factureFirme-${id}`);
+    base.rue    = val(`factureRue-${id}`);
+    base.cp     = val(`factureCP-${id}`);
+    base.ville  = val(`factureVille-${id}`);
+    base.tva    = val(`factureTVA-${id}`);
+    base.email  = val(`factureEmail-${id}`);
+  } else {
+    base.prenom = val(`facturePrenom-${id}`);
+    base.nom    = val(`factureNom-${id}`);
+    base.rueP   = val(`factureRueP-${id}`);
+    base.cpP    = val(`factureCPP-${id}`);
+    base.villeP = val(`factureVilleP-${id}`);
+    base.emailP = val(`factureEmailP-${id}`);
+  }
+  return base;
+}
+
+function restoreSlotFromData(data, flash=true){
+  const id = data.slotId;
+  // Option + couleur
+  if (data.option){ byId(`selectedOption-${id}`).innerText = data.option; applyOptionColor(data.option,id); }
+  // Lieux
+  if (data.lieux!=null){ const t=byId(`lieux-${id}`); t.value=data.lieux; t.disabled=true; }
+  // Note
+  if (data.note){ byId(`note-${id}`).value=data.note; byId(`noteBtn-${id}`).classList.add("has-note"); }
+  // V(F) V(P)
+  setActive(`factureSent-${id}`, !!data.factureSent);
+  setActive(`facturePaid-${id}`, !!data.facturePaid);
+  // Type facture + statut
+  if (data.factureType) setVal(`factureType-${id}`, data.factureType);
+  if (data.factureStatus) setVal(`factureStatus-${id}`, data.factureStatus);
+  toggleFactureType(id);
+  toggleFactureFields(id);
+  // Champs facture selon type
+  if (data.factureType==='PRO'){
+    setVal(`factureFirme-${id}`, data.firme||'');
+    setVal(`factureRue-${id}`, data.rue||'');
+    setVal(`factureCP-${id}`,  data.cp||'');
+    setVal(`factureVille-${id}`, data.ville||'');
+    setVal(`factureTVA-${id}`, data.tva||'');
+    setVal(`factureEmail-${id}`, data.email||'');
+  } else {
+    setVal(`facturePrenom-${id}`, data.prenom||'');
+    setVal(`factureNom-${id}`, data.nom||'');
+    setVal(`factureRueP-${id}`, data.rueP||'');
+    setVal(`factureCPP-${id}`,  data.cpP||'');
+    setVal(`factureVilleP-${id}`, data.villeP||'');
+    setVal(`factureEmailP-${id}`, data.emailP||'');
+  }
+  if (data.paiement) setVal(`facturePaiement-${id}`, data.paiement);
+  updateFactureIndicator(id);
+
+  // PRO / PART boutons gauche (visualisation)
+  if (data.proPart === 'PRO'){ showBtn('PRO', id); }
+  else if (data.proPart === 'PART'){ showBtn('PART', id); }
+
+  // flash visuel
+  if (flash){
+    const form = byId(`lieux-${id}`).closest('.reservation-form');
+    form.classList.add('flash');
+    setTimeout(()=>form.classList.remove('flash'), 1200);
+  }
+}
+
+function resetSlotUI(id){
+  setText(`selectedOption-${id}`, 'Choisir');
+  const lieux = byId(`lieux-${id}`); lieux.value=''; lieux.style.backgroundColor='white'; lieux.disabled=false;
+  // PRO/PART visibles à nouveau
+  byId(`pro-${id}`).style.display='block';
+  byId(`part-${id}`).style.display='block';
+  // NOTE
+  setVal(`note-${id}`,''); byId(`noteBtn-${id}`).classList.remove('has-note'); setText(`noteBtn-${id}`,'NOTE');
+  // FACTURE
+  setVal(`factureType-${id}`,'PRO');
+  setVal(`factureStatus-${id}`,'encore');
+  setVal(`factureFirme-${id}`,''); setVal(`facturePrenom-${id}`,''); setVal(`factureNom-${id}`,'');
+  setVal(`facturePaiement-${id}`,'');
+  byId(`factureBtn-${id}`).classList.remove('has-facture'); setText(`factureBtn-${id}`,'FACTURE');
+  byId(`factureSent-${id}`).classList.remove('active');
+  byId(`facturePaid-${id}`).classList.remove('active');
+  toggleFactureType(id); toggleFactureFields(id);
+}
+
+/* ====== Sélecteurs & couleurs ====== */
+window.selectOption = function(option, id){
+  setText(`selectedOption-${id}`, option);
+  applyOptionColor(option, id);
+};
+function applyOptionColor(option, id){
+  const lieux = byId(`lieux-${id}`);
+  switch(option){
+    case 'LIFT EXPRESS': lieux.style.backgroundColor='rgba(255,99,71,0.5)'; break;
+    case '# LIFT':        lieux.style.backgroundColor='rgba(144,238,144,0.5)'; break;
+    case 'RDV PERSO':     lieux.style.backgroundColor='rgba(255,165,0,0.5)'; break;
+    case 'PAUSE':         lieux.style.backgroundColor='rgba(173,216,230,0.5)'; break;
+    default:              lieux.style.backgroundColor='white';
+  }
+}
+window.selectProPart = function(type, id){
+  showBtn(type, id);
+};
+function showBtn(type, id){
+  const pro = byId(`pro-${id}`), part = byId(`part-${id}`);
+  if (type==='PRO'){ pro.style.display='block'; part.style.display='none'; }
+  else { pro.style.display='none'; part.style.display='block'; }
+}
+function activeType(id){
+  const proVisible = byId(`pro-${id}`).style.display !== 'none';
+  const partVisible= byId(`part-${id}`).style.display !== 'none';
+  if (proVisible && !partVisible) return 'PRO';
+  if (!proVisible && partVisible) return 'PART';
+  return null; // aucun choisi explicitement
+}
+
+/* ====== NOTE ====== */
+window.toggleNote = function(id){
+  const f = byId(`noteField-${id}`);
+  f.style.display = (f.style.display==='block'?'none':'block');
+};
+window.updateNoteIndicator = function(id){
+  const btn = byId(`noteBtn-${id}`);
+  const v = val(`note-${id}`).trim();
+  if (v.length>0){ btn.classList.add('has-note'); btn.innerText='NOTE ✎'; }
+  else { btn.classList.remove('has-note'); btn.innerText='NOTE'; }
+};
+
+/* ====== FACTURE (PRO/PART + statut + obligations) ====== */
+window.toggleFacture = function(id){
+  const f = byId(`factureField-${id}`);
+  f.style.display = (f.style.display==='block'?'none':'block');
+};
+window.toggleFactureType = function(id){
+  const type = val(`factureType-${id}`);
+  byId(`facturePro-${id}`).style.display  = (type==='PRO')?'block':'none';
+  byId(`facturePart-${id}`).style.display = (type==='PART')?'block':'none';
+};
+window.toggleFactureFields = function(id){
+  const status = val(`factureStatus-${id}`);
+  const type   = val(`factureType-${id}`);
+  if (type==='PRO'){
+    byId(`extraPro-${id}`).style.display  = (status==='deja')?'none':'block';
+  }else{
+    byId(`extraPart-${id}`).style.display = (status==='deja')?'none':'block';
+  }
+};
+window.updateFactureIndicator = function(id){
+  const type = val(`factureType-${id}`);     // PRO / PART
+  const statut = val(`factureStatus-${id}`); // deja / encore
+  const paiement = val(`facturePaiement-${id}`);
+  let ok=false;
+  if (type==='PRO'){
+    const firmeOK = val(`factureFirme-${id}`).trim().length>0;
+    ok = (statut==='deja') ? (firmeOK && paiement!=='') : (firmeOK && paiement!==''); // on peut raffiner si besoin
+  } else {
+    const prenomOK = val(`facturePrenom-${id}`).trim().length>0;
+    const nomOK    = val(`factureNom-${id}`).trim().length>0;
+    ok = (statut==='deja') ? (prenomOK && nomOK && paiement!=='')
+                           : (prenomOK && nomOK && paiement!==''); // idem, on peut imposer +champs si voulu
+  }
+  const btn = byId(`factureBtn-${id}`);
+  if (ok){ btn.classList.add('has-facture'); btn.innerText='FACTURE ✎'; }
+  else   { btn.classList.remove('has-facture'); btn.innerText='FACTURE'; }
+};
+window.toggleStatus = function(type,id){
+  byId(`${type}-${id}`).classList.toggle('active');
+};
+
+/* ====== Temps réel Firestore (avec flash) ====== */
+function attachRealtime(dateStr){
+  if (unsubscribe) { unsubscribe(); unsubscribe=null; }
+  const q = query(collection(db,'reservations'), where('date','==',dateStr));
+  unsubscribe = onSnapshot(q, (snap)=>{
+    // On restaure tout ce qui correspond à la date affichée
+    snap.docChanges().forEach(change=>{
+      const data = change.doc.data();
+      const id = data.slotId;
+      if (!byId(`lieux-${id}`)) return; // si l’UI de ce slot n’existe pas (horaire différent), on ignore
+      if (change.type === 'removed'){
+        resetSlotUI(id);
+      } else {
+        restoreSlotFromData(data, /*flash*/true);
+      }
+    });
+  });
+}
+
+/* ====== Export Admin ====== */
+window.exportCSV = async function(scope){
+  let rows = [['Date','Heure','Option','Type','Lieu','Note','Facture','Statuts']];
+  if (scope==='day'){
+    const qd = query(collection(db,'reservations'), where('date','==', datePicker.value));
+    const s = await getDocs(qd);
+    s.forEach(d=>{
+      rows.push(csvRow(d.data()));
+    });
+  }else{ // month
+    const prefix = datePicker.value.slice(0,7); // YYYY-MM
+    const s = await getDocs(collection(db,'reservations'));
+    s.forEach(d=>{
+      const data = d.data();
+      if (data.date && data.date.startsWith(prefix)) rows.push(csvRow(data));
+    });
+  }
+  const blob = new Blob([rows.map(r=>r.map(csvEscape).join(',')).join('\n')], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href=url; a.download=`export_${scope}.csv`; a.click();
+  URL.revokeObjectURL(url);
+};
+
+function csvRow(d){
+  const heure = d.slotId.replace('-',':').padStart(5,'0');
+  const type  = d.proPart || '';
+  const facture = (d.factureType||'') + ' / ' + (d.paiement||'');
+  const statuts = (d.factureSent?'V(F) ':'') + (d.facturePaid?'V(P)':'');
+  return [d.date||'', heure, d.option||'', type, d.lieux||'', (d.note||'').replace(/\n/g,' '), facture.trim(), statuts.trim()];
+}
+function csvEscape(x){ x = (x==null?'':String(x)); if (x.includes(',')||x.includes('"')||x.includes('\n')) return `"${x.replace(/"/g,'""')}"`; return x; }
+
+async function loadAdminTable(){
+  adminTableBody.innerHTML='';
+  const qd = query(collection(db,'reservations'), where('date','==', datePicker.value));
+  const s = await getDocs(qd);
+  const rows = [];
+  s.forEach(d=>rows.push(d.data()));
+  rows.sort((a,b)=> slotToMinutes(a.slotId)-slotToMinutes(b.slotId));
+  rows.forEach(d=>{
+    const tr = document.createElement('tr');
+    const heure = d.slotId.replace('-',':').padStart(5,'0');
+    const type  = d.proPart || '';
+    const facture = (d.factureType||'')+' / '+(d.paiement||'');
+    const statuts = (d.factureSent?'V(F) ':'')+(d.facturePaid?'V(P)':'');
+    tr.innerHTML = `
+      <td style="border:1px solid #ccc; padding:6px">${d.date||''}</td>
+      <td style="border:1px solid #ccc; padding:6px">${heure}</td>
+      <td style="border:1px solid #ccc; padding:6px">${d.option||''}</td>
+      <td style="border:1px solid #ccc; padding:6px">${type}</td>
+      <td style="border:1px solid #ccc; padding:6px">${d.lieux||''}</td>
+      <td style="border:1px solid #ccc; padding:6px">${(d.note||'').replace(/\n/g,' ')}</td>
+      <td style="border:1px solid #ccc; padding:6px">${facture}</td>
+      <td style="border:1px solid #ccc; padding:6px">${statuts}</td>
+    `;
+    adminTableBody.appendChild(tr);
+  });
+}
+
+/* ====== Helpers ====== */
+function byId(id){ return document.getElementById(id); }
+function val(id){ const el=byId(id); return el?el.value:''; }
+function setVal(id,v){ const el=byId(id); if(el) el.value=v; }
+function setText(id,t){ const el=byId(id); if(el) el.innerText=t; }
+function setActive(id,on){ const el=byId(id); if(el){ if(on) el.classList.add('active'); else el.classList.remove('active'); } }
+function slotToMinutes(slotId){ const [h,m] = slotId.split('-').map(n=>parseInt(n,10)); return h*60 + m; }
+
+</script>
+</body>
+</html>
