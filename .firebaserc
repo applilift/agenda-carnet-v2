@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "default": "agendacarnet",
+    "firebase deploy": "agenda-carnet-v2"
+  },
+  "targets": {},
+  "etags": {}
+}
